@@ -141,7 +141,7 @@ impl Dhcp
 		Some(self.socket.wait_read())
 	}
 
-	pub fn poll(&mut self, mgr: &::syscalls::net::Management, iface_idx: usize) {
+	pub fn poll(&mut self, mgr: &crate::InterfaceManager) {
 		::syscalls::kernel_log!("dhcp: poll");
 		match &mut self.state {
 		State::DiscoverSent { start_time, transaction_id, resend_time, link_local_addr } => {
@@ -178,10 +178,10 @@ impl Dhcp
 							.unwrap_or(24)
 							;
 						// Remove the temporary link-local address
-						mgr.del_address(iface_idx, *link_local_addr, 0);
+						mgr.del_address(*link_local_addr, 0);
 						
 						let addr = super::make_ipv4(my_addr.octets());
-						mgr.add_address(iface_idx, addr, subnet_len);
+						mgr.add_address(addr, subnet_len);
 
 						// Fully enumerate options to get non-IP settings
 						for opt in options.clone() {

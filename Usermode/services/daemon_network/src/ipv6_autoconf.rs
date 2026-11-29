@@ -37,7 +37,7 @@ impl State {
 		Some(self.listen_sock.wait_read())
 	}
 
-	pub fn poll(&mut self, mgr: &::syscalls::net::Management, iface_idx: usize) {
+	pub fn poll(&mut self, mgr: &crate::InterfaceManager) {
 		::syscalls::kernel_log!("IPv6 AutoConf: poll");
 		let mut packet_data = [0; 128];
 		while let Some((src, data)) = opt_rx_packet(&self.listen_sock, &mut packet_data) {
@@ -48,14 +48,14 @@ impl State {
 			let tail_data = &data[4..];
 			match ty {
 			134 => {	// Router advertisement
-				self.handle_router_advertisement(mgr, iface_idx, src, code, tail_data);
+				self.handle_router_advertisement(mgr, src, code, tail_data);
 			},
 			_ => {},
 			}
 		}
 	}
 
-	fn handle_router_advertisement(&mut self, mgr: &::syscalls::net::Management, iface_idx: usize, src: ::syscalls::net::SocketAddress, _code: u8, tail_data: &[u8])
+	fn handle_router_advertisement(&mut self, mgr: &crate::InterfaceManager, src: ::syscalls::net::SocketAddress, _code: u8, tail_data: &[u8])
 	{
 		use ::std::convert::TryInto;
 		let _hop_limit = tail_data[0];
@@ -112,7 +112,7 @@ impl State {
 						if self.prefix_spec.as_ref() != Some(&prefix_spec) {
 							// 1. Delete the existing
 							if let Some(ref v) = self.prefix_spec {
-								mgr.del_address(iface_idx, ::syscalls::values::NetworkAddress {
+								mgr.del_address(::syscalls::values::NetworkAddress {
 									addr_ty: ::syscalls::values::SocketAddressType::Ipv6 as _,
 									addr: v.addr,
 								}, v.prefix_len);
@@ -123,7 +123,7 @@ impl State {
 									});
 							}
 							// 2. Add the new one
-							mgr.add_address(iface_idx, ::syscalls::values::NetworkAddress {
+							mgr.add_address(::syscalls::values::NetworkAddress {
 								addr_ty: ::syscalls::values::SocketAddressType::Ipv6 as _,
 								addr: prefix_spec.addr,
 							}, prefix_spec.prefix_len);

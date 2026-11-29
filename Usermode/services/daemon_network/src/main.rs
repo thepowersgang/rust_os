@@ -5,6 +5,8 @@
 // cspell:ignore IFace NetMgmt
 use std::collections::btree_map::Entry;
 
+use self::interface_manager::InterfaceManager;
+mod interface_manager;
 mod dhcp;
 mod ipv6_autoconf;
 
@@ -52,14 +54,15 @@ fn main() {
 					if exist.get().info.mac_addr != iface.mac_addr {
 						// If reuse happens, then remove the original and add the new one?
 						// - What does removing mean? and will some level of de-config be needed? Routes?
-						remove_iface(exist.insert(add_iface(&net_mgr, iface_idx, iface)));
+						let prev = exist.insert(add_iface(InterfaceManager::new(&net_mgr, iface_idx), iface));
+						remove_iface(/*&net_mgr, */prev);
 					}
 					else {
 						// No change
 					}
 				},
 				Entry::Vacant(slot) => {
-					slot.insert(add_iface(&net_mgr, iface_idx, iface));
+					slot.insert(add_iface(InterfaceManager::new(&net_mgr, iface_idx), iface));
 				}
 				}
 			},
@@ -79,19 +82,20 @@ fn main() {
 		
 		for (&idx,iface) in interfaces.iter_mut()
 		{
+			let im = InterfaceManager::new(&net_mgr, idx);
 			match &mut iface.state_v4 {
 			Ipv4State::Unconfigured => {
 				// Re-attempt config?
 			},
 			Ipv4State::StaticConfigured => {},
-			Ipv4State::Dhcp(dhcp_state) => dhcp_state.poll(&net_mgr, idx),
+			Ipv4State::Dhcp(dhcp_state) => dhcp_state.poll(&im),
 			}
 			match &mut iface.state_v6 {
 			Ipv6State::Unconfigured => {
 				// Re-attempt config?
 			},
 			Ipv6State::StaticConfigured => {},
-			Ipv6State::Autoconf(state) => state.poll(&net_mgr, idx),
+			Ipv6State::Autoconf(state) => state.poll(&im),
 			}
 		}
 
@@ -139,10 +143,10 @@ fn make_ipv6_ll_mac(mac: [u8; 6]) -> ::syscalls::values::NetworkAddress {
 			]
 	}
 }
-fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info: ::syscalls::values::NetworkInterface) -> Interface {
-	let v4 = if iface_idx == 0 && false {
-		net_mgr.add_address(iface_idx, make_ipv4([10,0,0,2]), 24);
-		net_mgr.add_route(syscalls::values::NetworkRoute {
+fn add_iface(iface_mgr: InterfaceManager, iface_info: ::syscalls::values::NetworkInterface) -> Interface {
+	let v4 = if iface_mgr.index() == 0 && false {
+		iface_mgr.add_address(make_ipv4([10,0,0,2]), 24);
+		iface_mgr.add_route(syscalls::values::NetworkRoute {
 			addr_ty: syscalls::values::SocketAddressType::Ipv4 as u8,
 			network: make_ipv4([0,0,0,0]).addr,
 			gateway: make_ipv4([10,0,0,2]).addr,
@@ -164,7 +168,7 @@ fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info
 		let [a1,a2] = a_frag.to_le_bytes();
 		let addr = make_ipv4([169,254,a1,a2]);
 		//let addr = make_ipv4(0,0,0,0);
-		net_mgr.add_address(iface_idx, addr, 0);
+		iface_mgr.add_address(addr, 0);
 
 		match dhcp::Dhcp::new(&addr, &iface_info.mac_addr) {
 		Ok(s) => Ipv4State::Dhcp(s),
@@ -175,7 +179,7 @@ fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info
 	let v6 = {
 		// All v6 interfaces get their link-local address
 		let addr = make_ipv6_ll_mac(iface_info.mac_addr);
-		net_mgr.add_address(iface_idx, addr, 64);
+		iface_mgr.add_address(addr, 64);
 
 		if false {
 			Ipv6State::StaticConfigured
