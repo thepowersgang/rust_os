@@ -1,7 +1,11 @@
+//! DHCP (Dynamic Host Configuration Protocol) handling
 // https://www.ietf.org/rfc/rfc2131.txt
+// cspell:ignore CIAddr SIAddr YIAddr GIAddr
+// cspell:ignore DHCPACK DHCPDECLINE DHCPDISCOVER DHCPINFORM DHCPNAK DHCPOFFER DHCPRELEASE DHCPREQUEST BOOTREQUEST BOOTREPLY
 
 use std::convert::TryInto;
 use core::net::Ipv4Addr;
+use super::get_bytes as get;
 
 const UDP_PORT_DHCP_CLIENT: u16 = 68;
 const UDP_PORT_DHCP_SERVER: u16 = 67;
@@ -25,7 +29,7 @@ enum State {
 		link_local_addr: syscalls::values::NetworkAddress,
 	},
 	Configured {
-		/// Time of the last recieved DHCPACK
+		/// Time of the last received DHCPACK
 		last_update_time: u64,
 		/// Time for the next DHCPREQUEST to be sent
 		next_update_time: u64,
@@ -62,7 +66,7 @@ impl Dhcp
 			mask: 0,
 		};
 		// TODO: Since the interface will have an address of `0.0.0.0` (maybe?) need to specify the interface number
-		// - Could have a variant of the syscall, or a method on FreeSocket to request unrouted and interface-locked traffic
+		// - Could have a variant of the syscall, or a method on FreeSocket to request un-routed and interface-locked traffic
 		let socket = match ::syscalls::net::FreeSocket::create(local, remote)
 			{
 			Ok(s) => s,
@@ -159,7 +163,7 @@ impl Dhcp
 						]) {
 						Ok(()) => {},
 						Err(e) => {
-							::syscalls::kernel_log!("Error csending DHCP packet: {:?}", e);
+							::syscalls::kernel_log!("Error sending DHCP packet: {:?}", e);
 						}
 						}
 						return ;
@@ -295,7 +299,7 @@ fn opt_rx_packet<'a>(socket: &::syscalls::net::FreeSocket, packet_data: &'a mut 
 	{
 	Err(::syscalls::net::Error::NoData) => None,
 	Err(e) => {
-		::syscalls::kernel_log!("dhcp: Error reciving packet {:?}", e);
+		::syscalls::kernel_log!("dhcp: Error receiving packet {:?}", e);
 		None
 	},
 	Ok((len, remote)) => {
@@ -409,10 +413,10 @@ impl<'a> DhcpPacket<'a> {
 		p.push(&self.seconds_since_start.to_be_bytes());	// u16: Seconds since start of process
 		p.push(&self.flags.to_be_bytes());	// u16: flags
 		p.push(&self.ciaddr.octets());	// [u8; 4] ciaddr
-		p.push(&self.yiaddr.octets());	// [u8; 4] yiaddru32
+		p.push(&self.yiaddr.octets());	// [u8; 4] yiaddr
 		p.push(&self.siaddr.octets());	// [u8; 4] siaddr
 		p.push(&self.giaddr.octets());	// [u8; 4] giaddr
-		p.push_pad::<16>(self.mac_addr);	// [u8; 16] mac addresss
+		p.push_pad::<16>(self.mac_addr);	// [u8; 16] mac address
 		p.push_pad::<64>(self.server_name);// [u8; 64] server name
 		p.push_pad::<128>(self.boot_file);	// [u8; 128] file
 		let o = p.1;
@@ -440,10 +444,4 @@ impl<'a> DhcpPacket<'a> {
 		let len = p.1;
 		&pkt[..len]
 	}
-}
-
-fn get<'a, const N: usize>(src: &mut &'a [u8]) -> &'a [u8; N] {
-	let v = src.split_at(N);
-	*src = v.1;
-	v.0.try_into().unwrap()
 }

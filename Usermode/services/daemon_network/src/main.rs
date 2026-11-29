@@ -2,6 +2,7 @@
 //!
 //! Tasks:
 //! - Configure interfaces using DHCP or other methods
+// cspell:ignore IFace NetMgmt
 use std::collections::btree_map::Entry;
 
 mod dhcp;
@@ -19,19 +20,25 @@ enum Ipv4State {
 	Dhcp(dhcp::Dhcp),
 }
 enum Ipv6State {
+	/// Not (yet) configured in any way
 	Unconfigured,
+	/// Static configuration, no monitoring needed
 	StaticConfigured,
 
+	/// Running standard auto-configuration
 	Autoconf(ipv6_autoconf::State),
 }
 
 fn main() {
+	// Get the kernel-provided network management handle
 	let net_mgr: ::syscalls::net::Management = ::syscalls::threads::S_THIS_PROCESS.receive_object("NetMgmt").unwrap();
+
 	let mut interfaces = ::std::collections::BTreeMap::<usize,Interface>::new();
 	let mut waits = Vec::new();
 	loop {
+		waits.clear();
 		::syscalls::kernel_log!("daemon_network: POLL");
-		// Monitor network interfaces
+		// Monitor network interfaces in the kernel
 		for iface_idx in 0 .. {
 			match ::syscalls::net::Management::get_interface(iface_idx)
 			{
@@ -40,8 +47,11 @@ fn main() {
 				match interfaces.entry(iface_idx)
 				{
 				Entry::Occupied(mut exist) => {
+					// TODO: Is checking the MAC a good thing? It is only to confirm that this is the same interface and not a new one
+					// in a reused slot.
 					if exist.get().info.mac_addr != iface.mac_addr {
-						// A change, wait what?
+						// If reuse happens, then remove the original and add the new one?
+						// - What does removing mean? and will some level of de-config be needed? Routes?
 						remove_iface(exist.insert(add_iface(&net_mgr, iface_idx, iface)));
 					}
 					else {
@@ -97,15 +107,18 @@ fn main() {
 			Ipv6State::Autoconf(state) => if let Some(v) = state.get_wait() { waits.push(v) },
 			}
 		}
-		let mut waits: Vec<_> = interfaces.iter().filter_map(|(_,v)| v.get_wait()).collect();
+
+		// TODO: Have a wait for the interface?
 		//waits.push(net_mgr.wait_nic_update());
+
+		// TODO: Timeout is disabled because it's unimplemented in the kernel :(
 		//::syscalls::threads::wait(&mut waits, ::syscalls::system_ticks() + 10_000);
 		::syscalls::threads::wait(&mut waits, !0);
-		waits.clear();
 	}
 }
 
 fn remove_iface(_: Interface) {
+	// Clear any provided routes etc, but don't touch the interface itself (can't do that here anyway, don't have the `NetworkManagement` handle)
 }
 
 fn make_v4a([a,b,c,d]: [u8; 4]) -> [u8; 16] {
@@ -115,6 +128,15 @@ fn make_ipv4(a: [u8; 4]) -> ::syscalls::values::NetworkAddress {
 	::syscalls::values::NetworkAddress {
 		addr_ty: ::syscalls::values::SocketAddressType::Ipv4 as _,
 		addr: make_v4a(a),
+	}
+}
+fn make_ipv6_ll_mac(mac: [u8; 6]) -> ::syscalls::values::NetworkAddress {
+	::syscalls::values::NetworkAddress {
+		addr_ty: ::syscalls::values::SocketAddressType::Ipv6 as _,
+		addr: [
+			0xfe, 0x80, 0,0, 0,0,0,0,
+			0,0, mac[0],mac[1], mac[2],mac[3],mac[4],mac[5],
+			]
 	}
 }
 fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info: ::syscalls::values::NetworkInterface) -> Interface {
@@ -149,17 +171,12 @@ fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info
 		Err(()) => Ipv4State::Unconfigured,
 		}
 	};
+
 	let v6 = {
-		let mac = &iface_info.mac_addr;
-		let addr = [
-			0xfe, 0x80, 0,0, 0,0,0,0,
-			0,0, mac[0],mac[1], mac[2],mac[3],mac[4],mac[5],
-			];
-		let addr = syscalls::values::NetworkAddress {
-			addr_ty: ::syscalls::values::SocketAddressType::Ipv6 as _,
-			addr,
-		};
+		// All v6 interfaces get their link-local address
+		let addr = make_ipv6_ll_mac(iface_info.mac_addr);
 		net_mgr.add_address(iface_idx, addr, 64);
+
 		if false {
 			Ipv6State::StaticConfigured
 		}
@@ -172,15 +189,17 @@ fn add_iface(net_mgr: &::syscalls::net::Management, iface_idx: usize, iface_info
 	};
 
 	::syscalls::kernel_log!("Iface up");
-	Interface { info: iface_info, state_v4: v4, state_v6: v6 }
+	Interface {
+		info: iface_info,
+		state_v4: v4,
+		state_v6: v6
+	}
 }
 
-impl Interface {
-	fn get_wait(&self) -> Option<::syscalls::WaitItem> {
-		match &self.state_v4 {
-		Ipv4State::Unconfigured => None,
-		Ipv4State::StaticConfigured => None,
-		Ipv4State::Dhcp(dhcp_state) => dhcp_state.get_wait(),
-		}
-	}
+
+fn get_bytes<'a, const N: usize>(src: &mut &'a [u8]) -> &'a [u8; N] {
+	use ::core::convert::TryInto;
+	let v = src.split_at(N);
+	*src = v.1;
+	v.0.try_into().unwrap()
 }
