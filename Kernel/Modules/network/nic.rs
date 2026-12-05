@@ -75,7 +75,7 @@ struct InterfaceListEnt
 
 static INTERFACES_LIST: Mutex<Vec< Option<InterfaceListEnt> >> = Mutex::new(Vec::new());
 
-/// Send a packaet from the interface matching the interface matching `local_addr`
+/// Send a packet from the interface matching the interface matching `local_addr`
 pub fn send_from(local_addr: MacAddr, dest_addr: MacAddr, ether_ty: u16, pkt: SparsePacket)
 {
 	let mut int = None;

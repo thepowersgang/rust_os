@@ -99,15 +99,17 @@ pub fn new_client(remote_address: SocketAddress) -> Result<u64, super::Error>
 	Ok(super::from_result::<_,::syscall_values::SocketError>(o))
 }
 
-/// Create a connectionless socket
+/// Create a connection-less socket
 pub fn new_free_socket(local_address: SocketAddress, remote_mask: crate::values::MaskedSocketAddress) -> Result<u64, super::Error>
 {
 	fn inner(local_address: SocketAddress, remote_mask: crate::values::MaskedSocketAddress, port_ty: SocketPortType, addr_ty: SocketAddressType) -> Result<u32, ::syscall_values::SocketError>
 	{
 		if local_address.port_ty != remote_mask.addr.port_ty {
+			log_warning!("new_free_socket: InvalidValue - Mismatched port types");
 			Err(crate::values::SocketError::InvalidValue)
 		}
 		else if local_address.addr_ty != remote_mask.addr.addr_ty {
+			log_warning!("new_free_socket: InvalidValue - Mismatched address types");
 			Err(crate::values::SocketError::InvalidValue)
 		}
 		else {
@@ -119,7 +121,13 @@ pub fn new_free_socket(local_address: SocketAddress, remote_mask: crate::values:
 				{
 				SocketAddressType::Ipv4 => {
 					let source = make_ipv4(&local_address.addr);
-					if local_address.port > u8::MAX as u16 {
+					
+					if remote_mask.addr.port != local_address.port {
+						log_warning!("new_free_socket(Raw IPv4): InvalidValue - Mismatched port numbers");
+						Err(crate::values::SocketError::InvalidValue)
+					}
+					else if local_address.port > u8::MAX as u16 {
+						log_warning!("new_free_socket(Raw IPv4): InvalidValue - Port number out of range");
 						Err(crate::values::SocketError::InvalidValue)
 					}
 					else {
@@ -132,9 +140,11 @@ pub fn new_free_socket(local_address: SocketAddress, remote_mask: crate::values:
 					let source = make_ipv6(&local_address.addr);
 					let remote_addr = make_ipv6(&remote_mask.addr.addr);
 					if remote_mask.addr.port != local_address.port {
+						log_warning!("new_free_socket(Raw IPv6): InvalidValue - Mismatched port numbers");
 						Err(crate::values::SocketError::InvalidValue)
 					}
 					else if local_address.port > u8::MAX as u16 {
+						log_warning!("new_free_socket(Raw IPv6): InvalidValue - Port number out of range");
 						Err(crate::values::SocketError::InvalidValue)
 					}
 					else {
