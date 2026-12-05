@@ -201,6 +201,26 @@ fn add_iface(iface_mgr: InterfaceManager, iface_info: ::syscalls::values::Networ
 	}
 }
 
+trait DataParse {
+	fn get(src: &mut &[u8]) -> Option<Self> where Self: Sized;
+}
+macro_rules! data_parse_for_prim {
+	($t:ty) => {
+		impl DataParse for $t {
+			fn get(src: &mut &[u8]) -> Option<Self> {
+				if src.len() < 1 {
+					None
+				}
+				else {
+					Some(<$t>::from_be_bytes(*crate::get_bytes(src)))
+				}
+			}
+		}
+	}
+}
+data_parse_for_prim! { u8 }
+data_parse_for_prim! { u16 }
+data_parse_for_prim! { u32 }
 
 fn get_bytes<'a, const N: usize>(src: &mut &'a [u8]) -> &'a [u8; N] {
 	use ::core::convert::TryInto;
