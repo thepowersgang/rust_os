@@ -126,7 +126,7 @@ $(BINDIR)loader$(EXESUF): xargo
 ifeq ($(OS),Windows_NT)
 	cp services/loader/native/$(CARGO_OUTDIR)loader_dyn.dll $(dir $@)
 else
-	cp sections/loader/native/$(CARGO_OUTDIR)libloader_dyn.so $(dir $@)
+	cp services/loader/native/$(CARGO_OUTDIR)libloader_dyn.so $(dir $@)
 endif
 	touch $@
 endif
@@ -143,9 +143,9 @@ $(LIBDIR)libloader_dyn.so: $(makefile_deps) Makefile
 	@mkdir -p $(dir $@)
 	$V$(CARGO) run --manifest-path ../Helpers/make_elf_stub/Cargo.toml -- -a $(ARCH) -o $@ new_process start_process
 else
-$(LIBLOADER_BIN): $(makefile_deps) loader/bin/placeholder_lib.rs Makefile
+$(LIBLOADER_BIN): $(makefile_deps) services/loader/bin/placeholder_lib.rs Makefile
 	@mkdir -p $(dir $@)
-	$V$(RUSTC) loader/bin/placeholder_lib.rs -o $@ --crate-type cdylib --crate-name loader -C panic=abort --cfg arch=\"native\"
+	$V$(RUSTC) services/loader/bin/placeholder_lib.rs -o $@ --crate-type cdylib --crate-name loader -C panic=abort --cfg arch=\"native\"
  ifeq ($(OS),Windows_NT)
 	cp $@.lib $(@:%.dll=%.lib)
  endif
