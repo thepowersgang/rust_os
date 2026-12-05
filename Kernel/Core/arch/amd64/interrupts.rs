@@ -142,7 +142,7 @@ impl ::core::ops::Drop for ISRHandle
 #[no_mangle]
 unsafe extern "C" fn amd64_bugcheck(mut stack: *const usize, len: usize)
 {
-	extern "C" {
+	extern "llvm-intrinsic" {
 		#[link_name = "llvm.returnaddress"]
 		fn return_address(level: i32) -> *const u8;
 	}
