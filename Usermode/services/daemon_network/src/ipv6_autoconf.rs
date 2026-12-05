@@ -19,13 +19,22 @@ struct PrefixSpec {
 impl State {
 	pub fn new(addr: &::syscalls::values::NetworkAddress, _mac_addr: &[u8; 6]) -> Result<State,()>
 	{
-		let listen_sock = match ::syscalls::net::FreeSocket::create(::syscalls::values::SocketAddress {
+		let listen_sock = match ::syscalls::net::FreeSocket::create(
+			::syscalls::values::SocketAddress {
 				port_ty: ::syscalls::values::SocketPortType::Raw as _,
 				addr_ty: addr.addr_ty,
 				port: 58,	// IPv6 protocol 58 is ICMPv6
 				addr: addr.addr,
 			},
-			::syscalls::values::MaskedSocketAddress::default(),
+			::syscalls::values::MaskedSocketAddress {
+				addr: ::syscalls::values::SocketAddress {
+					port_ty: ::syscalls::values::SocketPortType::Raw as _,
+					addr_ty: addr.addr_ty,
+					port: 58,
+					addr: [0; 16],
+				},
+				mask: 0,
+			},
 		)
 		{
 		Ok(v) => v,
@@ -46,7 +55,7 @@ impl State {
 			let mut data = [
 				ICMP6_TY_ROUTER_SOLICITATION, 0, 0,0,
 				0,0,0,0,	// Reserved
-				0,0,
+				//0,2,	// Option 0 to end the list
 			];
 			apply_checksum(&Ipv6PseudoHeader::new(58, &addr.addr, &wildcard_dest.addr), &mut data, 2);
 			if let Err(e) = listen_sock.send_to(&data, wildcard_dest) {
