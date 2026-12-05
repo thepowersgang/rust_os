@@ -15,13 +15,13 @@ static RUNNING_PINGS: RwLock<VecMap<(Address, u16), Mutex<PingState>>> = RwLock:
 struct PendingPackets {
 	_worker: ::kernel::threads::WorkerThread,
 	ping_replies: RingBuf<(Address,Address, Vec<u8>)>,
-	neighbor_advertisments: RingBuf<(Address, Address)>,
+	neighbor_advertisements: RingBuf<(Address, Address)>,
 }
 impl Default for PendingPackets {
 	fn default() -> Self {
 		Self {
 			ping_replies: RingBuf::new(128),
-			neighbor_advertisments: RingBuf::new(128),
+			neighbor_advertisements: RingBuf::new(128),
 			_worker: ::kernel::threads::WorkerThread::new("ICMPv6", worker),
 		}
 	}
@@ -44,7 +44,7 @@ fn worker() {
 			}
 		}
 		fn get_packet(pp: &mut PendingPackets) -> Option<Packet> {
-			if let Some((local, remote)) = pp.neighbor_advertisments.pop_front() {
+			if let Some((local, remote)) = pp.neighbor_advertisements.pop_front() {
 				return Some(Packet::NA { source: local, destination: remote });
 			}
 			if let Some((local, remote, all_data)) = pp.ping_replies.pop_front() {
@@ -162,7 +162,7 @@ pub fn handle_packet(interface: &super::Interface, source: Address, destination:
 			super::nd::learn(interface.local_mac, source_mac, target, super::nd::LearnSource::Snoop);
 
 			// Then schedule a reply
-			let _ = PENDING_PACKETS.lock().neighbor_advertisments.push_back((interface.addr(), target));
+			let _ = PENDING_PACKETS.lock().neighbor_advertisements.push_back((interface.addr(), target));
 			WORKER_SLEEP.post();
 		}
 	},

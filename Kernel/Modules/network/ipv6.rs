@@ -66,7 +66,7 @@ pub async fn send_packet(source: Address, destination: Address, proto: u8, pkt: 
 		};
 	// 2. ARP (what if ARP has to wait?)
 	// - A wildcard address should resolve to `FF:FF:FF:...`
-	//   - Widcard is detected by being a direct address (next = original) and the destination's host part on this interface is all ones
+	//   - Wildcard is detected by being a direct address (next = original) and the destination's host part on this interface is all ones
 	let dest_mac = if next_hop == destination && destination.mask_host(source_mask) == Address::broadcast().mask_host(source_mask) {
 		[0xFF; 6]
 	}
@@ -101,34 +101,7 @@ pub fn calculate_inner_checksum_rdr(next_header: u8, source: Address, destinatio
 }
 /// Calculate a checksum, including an IPv6 pseudo-header
 /// 
-/// NOTE: If the szie hint of `inner` is incorrect, the checksum will be invalid.
-pub fn calculate_inner_checksum_it(next_header: u8, source: Address, destination: Address, inner: impl Iterator<Item=u8>) -> u16 {
-	let len = inner.size_hint().0 as u32;
-	return super::ipv4::calculate_checksum(
-		[].iter().copied()
-		.chain(source.words().iter().copied())
-		.chain(destination.words().iter().copied())
-		.chain([
-			(len >> 16) as u16,
-			(len >> 0) as u16,
-			0,
-			next_header as u16,
-		].iter().copied())
-		.chain(Words( inner ))
-	);
-	struct Words<I>(I);
-	impl<I> Iterator for Words<I>
-	where I: Iterator<Item=u8>
-	{
-		type Item = u16;
-		
-		fn next(&mut self) -> Option<Self::Item> {
-			// NOTE: This only really works on fused iterators
-			match (self.0.next(),self.0.next()) {
-			(Some(a),Some(b)) => Some(u16::from_be_bytes([a,b])),
-			(Some(a),None) => Some(u16::from_be_bytes([a,0])),
-			(None,_) => None,
-			}
-		}
-	}
+/// NOTE: If the size hint of `inner` is incorrect, the checksum will be invalid.
+pub fn calculate_inner_checksum_it(next_header: u8, source: Address, destination: Address, mut inner: impl Iterator<Item=u8>) -> u16 {
+	network_helpers::ip_checksum::v6_with_pseudo(next_header, *source.words(), *destination.words(), &mut inner)
 }
