@@ -224,5 +224,9 @@ impl Management
 			data: &route,
 		}); }
 	}
+
+	pub fn wait_nic_update(&self) -> v::WaitItem {
+		self.0.get_wait(v::EV_NET_MGMT_INTERFACE)
+	}
 }
 

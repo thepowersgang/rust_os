@@ -8,7 +8,7 @@
  - Client sockets unrestricted? (so that a web browser isn't spammy)
 - USB Support
  - Requires API design for kernel API
- - Possibly expose a user-side API? (for arbitrary drivers)
+ - Possibly expose a user-side API? (for arbitary drivers)
 
 # Logging and Messages #
 - Kernel log rendered to its "window"

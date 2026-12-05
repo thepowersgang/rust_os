@@ -35,6 +35,8 @@ fn main() {
 	// Get the kernel-provided network management handle
 	let net_mgr: ::syscalls::net::Management = ::syscalls::threads::S_THIS_PROCESS.receive_object("NetMgmt").unwrap();
 
+	// TODO: Load a configuration file
+
 	let mut interfaces = ::std::collections::BTreeMap::<usize,Interface>::new();
 	let mut waits = Vec::new();
 	loop {
@@ -112,8 +114,7 @@ fn main() {
 			}
 		}
 
-		// TODO: Have a wait for the interface?
-		//waits.push(net_mgr.wait_nic_update());
+		waits.push(net_mgr.wait_nic_update());
 
 		// TODO: Timeout is disabled because it's unimplemented in the kernel :(
 		//::syscalls::threads::wait(&mut waits, ::syscalls::system_ticks() + 10_000);
@@ -139,6 +140,7 @@ fn make_ipv6_ll_mac(mac: [u8; 6]) -> ::syscalls::values::NetworkAddress {
 		addr_ty: ::syscalls::values::SocketAddressType::Ipv6 as _,
 		addr: [
 			0xfe, 0x80, 0,0, 0,0,0,0,
+			// TODO: Proper SLAAC suffix for MAC
 			0,0, mac[0],mac[1], mac[2],mac[3],mac[4],mac[5],
 			]
 	}
@@ -156,7 +158,7 @@ fn add_iface(iface_mgr: InterfaceManager, iface_info: ::syscalls::values::Networ
 	}
 	else {
 		// Start a DHCP task, and send the required packets
-		// - To do this, add a link-local address based on a hashed mac
+		// - To do this, add a link-local address based on a crude hash of the MAC address
 		let a_frag = {
 			let mut h: u16 = 0;
 			for b in iface_info.mac_addr {
@@ -167,7 +169,6 @@ fn add_iface(iface_mgr: InterfaceManager, iface_info: ::syscalls::values::Networ
 
 		let [a1,a2] = a_frag.to_le_bytes();
 		let addr = make_ipv4([169,254,a1,a2]);
-		//let addr = make_ipv4(0,0,0,0);
 		iface_mgr.add_address(addr, 0);
 
 		match dhcp::Dhcp::new(&addr, &iface_info.mac_addr) {
