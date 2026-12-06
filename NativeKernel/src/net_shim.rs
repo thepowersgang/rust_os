@@ -1,6 +1,7 @@
-//! Network simulaed using SLIRP (same library as used by qemu's user networking)
+//! Network simulated using SLIRP (same library as used by qemu's user networking)
 //! 
 //! NOTE: Only works on unix, due SLIRP using raw socket numbers only available on unix
+// cspell:ignore SLIRP Datagram libslirp ipnetwork
 use ::std::sync::Arc;
 
 pub struct Nic {
@@ -51,7 +52,7 @@ impl Nic {
 				dns: make_v4(2),
 			},
 			ipv6: ::libslirp::opt::OptIpv6 {
-				disable: true,
+				disable: false,
 				net6: ::ipnetwork::Ipv6Network::new(make_v6(0), 64).unwrap(),
 				host: make_v6(1),
 				dns: make_v6(2),
