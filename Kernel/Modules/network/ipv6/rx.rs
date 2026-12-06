@@ -1,3 +1,4 @@
+// cspell:ignore ICMPv6 VecDeque
 use kernel::lib::Vec;
 use kernel::sync::RwLock;
 use crate::nic::PacketReader;
@@ -5,7 +6,7 @@ use crate::nic::MacAddr;
 use super::{Address,Ipv6Header};
 use super::{Interface,INTERFACES};
 
-static PROTOCOL_HANDLDERS: RwLock<Vec<(u8, ProtoHandler)>> = RwLock::new(Vec::new());
+static PROTOCOL_HANDLERS: RwLock<Vec<(u8, ProtoHandler)>> = RwLock::new(Vec::new());
 
 pub fn handle_rx_ethernet(phys_interface: &crate::nic::InterfaceData, source_mac: MacAddr, mut reader: PacketReader) -> Result<(), ()>
 {
@@ -22,11 +23,10 @@ pub fn handle_rx_ethernet(phys_interface: &crate::nic::InterfaceData, source_mac
 		return Err( () );
 	}
 
-	// Apply routing (look up a matching interface)
-
 	// Check extension headers
 	let mut next_header = hdr.next_header;
 	loop {
+		log_debug!("handle_rx_ethernet: next_hdr={}", next_header);
 		next_header = match hdr.next_header {
 			0 => todo!("Hop-by-hop options"),
 			43 => todo!("Routing Header"),
@@ -48,31 +48,46 @@ pub fn handle_rx_ethernet(phys_interface: &crate::nic::InterfaceData, source_mac
 	// - Could also be doing routing.
 	for interface in INTERFACES.read().iter()
 	{
-		// TODO: Interfaces should be locked to the physical interface too
-		if interface.local_mac == phys_interface.mac() && (interface.address == hdr.destination || hdr.destination == Address::broadcast())
+		// Interfaces should be locked to the physical interface
+		// TODO: Need a better way of identifying interfaces than the MAC address
+		if interface.local_mac != phys_interface.mac() {
+			continue ;
+		}
+		if hdr.destination == interface.address
+			|| hdr.destination == Address::broadcast()
+			// Multicast (hacky version, based on RouterAdvertisement packet)
+			|| hdr.destination.mask_net(64) == Address::from_words([0xff02,0,0,0,0,0,0,0])
 		{
+			let mut handled = false;
+			// If the source address is on the same network as this interface, add to the Neighbor Discovery cache
 			if hdr.source.mask_net(interface.mask) == interface.address.mask_net(interface.mask) {
-				// Snoop the source MAC into the neighbour-discovery cache
 				super::nd::learn(phys_interface.mac(), source_mac, hdr.source, super::nd::LearnSource::Snoop);
 			}
 
-			// TODO: ICMPv6 handling
+			// ICMPv6 handling
 			// - Needs to include pings and status replies
 			if next_header == super::icmpv6::NEXT_HEADER {
 				// ICMPv6 (includes ND, type 133)
 				super::icmpv6::handle_packet(interface, hdr.source, hdr.destination, reader.clone())?;
+				handled = true;
 			}
 
 			// Figure out which sub-protocol to send this packet to
 			// - Should there be alternate handlers for 
-			for &(id,ref handler) in PROTOCOL_HANDLDERS.read().iter()
+			for &(id,ref handler) in PROTOCOL_HANDLERS.read().iter()
 			{
 				if id == next_header {
 					handler.dispatch(interface, hdr.source, hdr.destination, reader.clone());
+					handled = true;
 				}
 			}
-			log_debug!("Unknown protocol {}", next_header);
+			if !handled {
+				log_debug!("Unknown protocol {}", next_header);
+			}
 			return Ok( () );
+		}
+		else {
+			log_debug!("Unknown destination on {:?} ({}): {}", interface.local_mac, interface.address, hdr.destination);
 		}
 	}
 	Ok( () )
@@ -81,7 +96,7 @@ pub fn handle_rx_ethernet(phys_interface: &crate::nic::InterfaceData, source_mac
 /// Register a protocol handler with this layer
 pub fn register_handler(proto: u8, handler: fn(&Interface, Address, PacketReader)) -> Result<(), ()>
 {
-	let mut lh = PROTOCOL_HANDLDERS.write();
+	let mut lh = PROTOCOL_HANDLERS.write();
 	for &(p, _) in lh.iter()
 	{
 		if p == proto {
@@ -118,7 +133,10 @@ impl ProtoHandler
 		{
 		&ProtoHandler::DirectKernel(fcn) => fcn(i, src, r),
 		ProtoHandler::User { key, queue} => {
-			if dest == key.local && src.mask_net(key.mask) == key.remote {
+			log_debug!("{} == {} and {} ~= {}/{} ({})", i.address, key.local, src, key.remote, key.mask, src.mask_net(key.mask));
+			// Accept packet if it's for the right interface, and the source is correct.
+			if (key.local == Address::zero() || i.address == key.local) && src.mask_net(key.mask) == key.remote {
+				log_debug!("> Push");
 				queue.lock().push(src, r);
 			}
 		},
@@ -205,7 +223,7 @@ impl RawListenHandle {
 			waiters: Default::default(),
 		}));
 		{
-			let mut lh = PROTOCOL_HANDLDERS.write();
+			let mut lh = PROTOCOL_HANDLERS.write();
 			for (p, h) in &*lh {
 				if *p == next_header {
 					if let ProtoHandler::User { key: cur_key, queue: _ } = h {
@@ -239,7 +257,7 @@ impl RawListenHandle {
 }
 impl Drop for RawListenHandle {
 	fn drop(&mut self) {
-		let mut lh = PROTOCOL_HANDLDERS.write();
+		let mut lh = PROTOCOL_HANDLERS.write();
 		lh.retain(|(p,h)| {
 			if *p == self.next_header {
 				if let ProtoHandler::User { key: cur_key, queue: _ } = h {

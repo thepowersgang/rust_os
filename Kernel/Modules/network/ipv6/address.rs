@@ -9,15 +9,19 @@ impl Address {
 	pub fn broadcast() -> Self {
 		Address([!0; 8])
 	}
+	/// Mask to only the network portion of the address (zeros in the host/lower bits)
 	pub fn mask_net(&self, prefix_bits: u8) -> Address {
 		let mut rv = [0; 8];
 		let prefix_whole = prefix_bits as usize / 16;
 		for i in 0 .. prefix_whole {
 			rv[i] = self.0[i];
 		}
-		rv[prefix_whole] = self.0[prefix_whole] & (0xFFFF << (prefix_bits % 16));
+		if prefix_bits % 16 != 0 {
+			rv[prefix_whole] = self.0[prefix_whole] & (0xFFFF << (prefix_bits % 16));
+		}
 		Address(rv)
 	}
+	/// Mask to only the host portion of the address (zeros in the network/higher bits)
 	pub fn mask_host(&self, prefix_bits: u8) -> Address {
 		let mut rv = [0; 8];
 		let prefix_whole = prefix_bits as usize / 16;
@@ -29,6 +33,9 @@ impl Address {
 	}
 	pub fn words(&self) -> &[u16; 8] {
 		&self.0
+	}
+	pub fn from_words(v: [u16; 8]) -> Self {
+		Address(v)
 	}
 	pub fn to_bytes(&self) -> [u8; 16] {
 		[
