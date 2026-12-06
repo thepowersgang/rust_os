@@ -239,7 +239,7 @@ fn process_worker(
 			break
 			},
 		}
-		log_log!("PID{}: request: {:x?}", pid, req);
+		log_log!("{}: request: {:x?}", pid, req);
 
 		let tsi = ThreadSyscallInfo::new(gs.lock().unwrap().get_process(pid));
 		THREAD_CURRENT_INFO.with(|f| {
