@@ -81,9 +81,14 @@ impl State {
 		::syscalls::kernel_log!("IPv6 AutoConf: poll");
 		let mut packet_data = [0; 128];
 		while let Some((src, mut data)) = opt_rx_packet(&self.listen_sock, &mut packet_data) {
+			::syscalls::kernel_log!("ipv6_ra: Rx");
 			// TODO: Need the destination address, as it might be broadcast (which changes the pseudo-header)
 			let pseudo_header = Ipv6PseudoHeader::new(src.port as _, &src.addr, &self.link_local_addr);
-			let Some(hdr) = Icmp6Header::from_slice(&mut data) else { /* TODO: Error message */ continue ; };
+			let Some(hdr) = Icmp6Header::from_slice(&mut data) else {
+				::syscalls::kernel_log!("ipv6_ra: Runt packet");
+				/* TODO: Error message */
+				continue ;
+			};
 			if !hdr.validate_checksum(&pseudo_header, data) {
 				// TODO: Validate checksum
 				// Can't, as we don't know the original destination.
@@ -104,30 +109,46 @@ impl State {
 		let mut options = tail_data;
 		loop {
 			let Some(o) = <u8 as crate::DataParse>::get(&mut options) else {
-				::syscalls::kernel_log!("ipv6_ra: Truncated packet");
-				continue ;
+				::syscalls::kernel_log!("ipv6_ra: End of options (end of list)");
+				break ;
 			};
 			if o == 0 {
-				continue ;
+				// TODO: Is this valid? WireShark doesn't seem to think so
+				::syscalls::kernel_log!("ipv6_ra: End of options (option 0)");
+				break ;
 			}
 			let Some(len) = <u8 as crate::DataParse>::get(&mut options) else {
-				::syscalls::kernel_log!("ipv6_ra: Truncated packet");
-				continue ;
+				::syscalls::kernel_log!("ipv6_ra: Truncated packet (no option length)");
+				break ;
 			};
-			let len = (len as usize).min( options.len() );
-			let data = &options[..len];
+			if len == 0 {
+				// TODO: Is this valid? WireShark doesn't seem to think so
+				::syscalls::kernel_log!("ipv6_ra: Bad packet (option len=0)");
+				break ;
+			}
+			let len = len as usize * 8 - 2;	// Length is in units of 8 bytes, account for 2 bytes consumed.
+			::syscalls::kernel_log!("ipv6_ra: Option {}, len={}", o, len);
+			// NOTE: Need to account for the 2 bytes already consumed
+			if len > options.len() {
+				::syscalls::kernel_log!("ipv6_ra: Truncated packet (over-sized option)");
+				break;
+			}
+			let data = options.split_off(..len).unwrap();
 			match o {
 			0 => unreachable!("Option 0 handled above as the exit condition"),
 			ICMP6_ND_OPT_PREFIX_INFORMATION => {
 				if data.len() >= 14+16 {
 					let prefix_len = data[0];
 					let flags = data[1];
-					let _flag_on_link = flags & (1 << 0) != 0;
-					let flag_auto_config = flags & (1 << 1) != 0;
+					let _flag_on_link = flags & (1 << 7) != 0;
+					let flag_auto_config = flags & (1 << 6) != 0;
 					let _valid_lifetime = &data[2..][..4];
 					let _preferred_lifetime = &data[6..][..4];
 					let _reserved = &data[10..][..4];
 					let prefix = &data[14..][..16];
+					::syscalls::kernel_log!("OnLink={}, AutoConf={}, prefix={:?}/{}",
+						_flag_on_link, flag_auto_config, prefix, prefix_len
+						);
 
 					// TODO: 
 					if flag_auto_config {
